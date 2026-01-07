@@ -32,6 +32,33 @@ JOIN rental r ON i.inventory_id = r.inventory_id
 JOIN payment p ON r.rental_id = p.rental_id
 GROUP BY c.name 
 ORDER BY revenue DESC 
+LIMIT 1;
+
+--task3 with MAX
+
+SELECT 	c.name, 
+		SUM(p.amount) AS revenue
+FROM category c
+JOIN film_category fc ON c.category_id = fc.category_id
+JOIN film f ON fc.film_id = f.film_id
+JOIN inventory i ON f.film_id = i.film_id
+JOIN rental r ON i.inventory_id = r.inventory_id
+JOIN payment p ON r.rental_id = p.rental_id
+GROUP BY c.name
+HAVING SUM(p.amount) = (
+    SELECT MAX(sub.total_revenue)
+    FROM (
+        SELECT sum(p2.amount) AS total_revenue
+        FROM category c2
+        JOIN film_category fc2 ON c2.category_id = fc2.category_id
+        JOIN film f2 ON fc2.film_id = f2.film_id
+        JOIN inventory i2 ON f2.film_id = i2.film_id
+        JOIN rental r2 ON i2.inventory_id = r2.inventory_id
+        JOIN payment p2 ON r2.rental_id = p2.rental_id
+        GROUP BY c2.name
+    ) AS sub
+)
+ORDER BY revenue DESC;
 
 --task4
 
@@ -48,7 +75,7 @@ WHERE NOT EXISTS (
 SELECT first_name, last_name, appearance_count
 FROM (
   SELECT a.first_name, a.last_name, COUNT(*) AS appearance_count,
-         RANK() OVER (ORDER BY COUNT(*) DESC) AS num_rank
+         DENSE_RANK() OVER (ORDER BY COUNT(*) DESC) AS num_rank
   FROM actor AS a
   JOIN film_actor fa ON a.actor_id = fa.actor_id
   JOIN film f ON fa.film_id = f.film_id
@@ -70,21 +97,44 @@ ORDER BY non_active DESC;
 
 --task7
 
-WITH t1 AS (SELECT cat.name, SUM(f.rental_duration) AS total, c.city
-FROM category cat
-JOIN film_category fc ON cat.category_id=fc.category_id
-JOIN film f ON f.film_id=fc.film_id
-JOIN inventory i ON i.film_id=f.film_id
-JOIN rental r ON r.inventory_id=i.inventory_id
-JOIN customer cus ON cus.customer_id=r.customer_id
-JOIN address a ON a.address_id=cus.address_id
-JOIN city c ON c.city_id=a.city_id
-GROUP BY cat.name, c.city
-ORDER BY SUM(f.rental_duration) DESC)
-(SELECT *
-FROM t1 
-WHERE city LIKE 'A%')
-UNION 
-(SELECT *
-FROM t1 
-WHERE city LIKE '%-%')
+WITH A_cities AS (
+    SELECT
+        cat.name AS category_name,
+        SUM(f.rental_duration * 24) AS total_rental_hours
+    FROM category cat
+    JOIN film_category fc ON cat.category_id = fc.category_id
+    JOIN film f ON f.film_id = fc.film_id
+    JOIN inventory i ON i.film_id = f.film_id
+    JOIN rental r ON r.inventory_id = i.inventory_id
+    JOIN customer cus ON cus.customer_id = r.customer_id
+    JOIN address a ON a.address_id = cus.address_id
+    JOIN city c ON c.city_id = a.city_id
+    WHERE c.city LIKE 'A%' 
+    GROUP BY cat.name
+),
+dash_cities AS (
+    SELECT
+        cat.name AS category_name,
+        SUM(f.rental_duration * 24) AS total_rental_hours
+    FROM category cat
+    JOIN film_category fc ON cat.category_id = fc.category_id
+    JOIN film f ON f.film_id = fc.film_id
+    JOIN inventory i ON i.film_id = f.film_id
+    JOIN rental r ON r.inventory_id = i.inventory_id
+    JOIN customer cus ON cus.customer_id = r.customer_id
+    JOIN address a ON a.address_id = cus.address_id
+    JOIN city c ON c.city_id = a.city_id
+    WHERE c.city LIKE '%-%'
+    GROUP BY cat.name
+)
+(
+    SELECT category_name, total_rental_hours
+    FROM A_cities
+    WHERE total_rental_hours = (SELECT MAX(total_rental_hours) FROM A_cities)
+)
+UNION ALL
+(
+    SELECT category_name, total_rental_hours
+    FROM dash_cities
+    WHERE total_rental_hours = (SELECT MAX(total_rental_hours) FROM dash_cities)
+);
